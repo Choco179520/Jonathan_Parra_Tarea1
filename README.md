@@ -72,11 +72,21 @@ La cuenta exige HTTPS y TLS 1.2 y tiene deshabilitado el acceso anónimo.
 
 ## Tarea 2 — Modo de mantenimiento
 
-- [Mantenimiento activado — entrega bloqueada](URL_EJECUCION_1)
-- [Mantenimiento desactivado — entrega satisfactoria](URL_EJECUCION_2)
+La ruta `/salud` del portal de pedidos devuelve HTTP 200 y estado
+`activo` cuando `MAINTENANCE_MODE` es `false` o no está definida.
+Cuando la variable es `true`, devuelve HTTP 503 y estado `mantenimiento`.
 
-Las pruebas automatizadas comprueban el comportamiento de `/salud`
-en ambos modos. Con mantenimiento activado, devolver HTTP 503 es
-correcto para la prueba. La comprobación de entrega exige que el
-portal esté disponible, por lo que solo acepta HTTP 200 y estado
-`activo` al ejecutar la aplicación desde el artefacto.
+El pipeline ejecuta las pruebas y genera `portal-pedidos.tgz`.
+En un job posterior descarga ese mismo artefacto, comprueba su
+integridad, ejecuta el portal y verifica la respuesta de `/salud`.
+
+| Escenario | Resultado | Ejecución |
+| --- | --- | --- |
+| Mantenimiento activado | Pruebas correctas y entrega bloqueada por HTTP 503 | [Ver ejecución](URL_EJECUCION_503) |
+| Mantenimiento desactivado | Pipeline satisfactorio con HTTP 200 y estado activo | [Ver ejecución](URL_EJECUCION_200) |
+
+Las pruebas automatizadas comprueban que el portal responda según
+su configuración. Por eso, en modo mantenimiento, devolver HTTP 503
+hace que la prueba pase. La comprobación de entrega exige que el
+portal esté disponible y solo autoriza el artefacto si `/salud`
+devuelve HTTP 200 y estado `activo`.

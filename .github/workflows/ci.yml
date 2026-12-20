@@ -1,0 +1,171 @@
+name: Comercial Andina - Tarea 2
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      maintenance_mode:
+        description: "Activar mantenimiento para la prueba de entrega"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validar_iac:
+    name: Validar Bicep y Snapshots
+    runs-on: ubuntu-latest
+
+    env:
+      SNAP_SUB: "00000000-0000-0000-0000-000000000000"
+      SNAP_RG: "rg-udla-iac-demo"
+      SNAP_LOCATION: "eastus"
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Instalar la versión de Bicep del proyecto
+        shell: bash
+        run: |
+          version="$(tr -d '[:space:]' < .bicep-version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+          mkdir -p "$RUNNER_TEMP/bicep-bin"
+          curl --fail --silent --show-error --location \
+            "https://github.com/Azure/bicep/releases/download/v${version}/bicep-linux-x64" \
+            --output "$RUNNER_TEMP/bicep-bin/bicep"
+
+          chmod +x "$RUNNER_TEMP/bicep-bin/bicep"
+          echo "$RUNNER_TEMP/bicep-bin" >> "$GITHUB_PATH"
+
+      - name: Compilar y ejecutar el linter
+        shell: bash
+        run: |
+          bicep --version
+          mkdir -p build/infra
+          bicep build main.bicep --outfile build/infra/main.json
+          bicep lint main.bicep
+          bicep build-params params/dev.bicepparam \
+            --outfile build/infra/dev.parameters.json
+          bicep build-params params/test.bicepparam \
+            --outfile build/infra/test.parameters.json
+
+      - name: Validar Snapshots de dev y test
+        shell: bash
+        run: |
+          for entorno in dev test; do
+            bicep snapshot "params/$entorno.bicepparam" \
+              --mode validate \
+              --subscription-id "$SNAP_SUB" \
+              --resource-group "$SNAP_RG" \
+              --location "$SNAP_LOCATION"
+          done
+
+  probar_app:
+    name: Probar y empaquetar aplicación
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Preparar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Comprobar sintaxis y ejecutar pruebas
+        shell: bash
+        run: |
+          python -m compileall -q app
+          python -m unittest discover -s tests -v
+
+      - name: Empaquetar aplicación comprobada
+        shell: bash
+        run: |
+          mkdir -p build/app
+          tar -czf build/app/portal-pedidos.tgz app/__init__.py app/main.py
+          git rev-parse HEAD > build/app/commit.txt
+          cd build/app
+          sha256sum portal-pedidos.tgz > SHA256SUMS
+
+      - name: Subir aplicación comprobada
+        uses: actions/upload-artifact@v7
+        with:
+          name: aplicacion-validada
+          path: build/app/
+          if-no-files-found: error
+          retention-days: 7
+
+  comprobar_entrega:
+    name: Comprobar salud del artefacto
+    needs: [validar_iac, probar_app]
+    runs-on: ubuntu-latest
+
+    env:
+      MAINTENANCE_MODE: ${{ inputs.maintenance_mode && 'true' || 'false' }}
+      APP_ENV: test
+      PORT: "8080"
+
+    steps:
+      - name: Preparar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Descargar la aplicación comprobada
+        uses: actions/download-artifact@v8
+        with:
+          name: aplicacion-validada
+          path: artefacto
+
+      - name: Ejecutar el artefacto y comprobar salud
+        shell: bash
+        run: |
+          cd artefacto
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+
+          mkdir aplicacion
+          tar -xzf portal-pedidos.tgz -C aplicacion
+          cd aplicacion
+
+          python -u -m app.main > portal.log 2>&1 &
+          portal_pid=$!
+          trap 'kill "$portal_pid" 2>/dev/null || true; cat portal.log' EXIT
+
+          status=000
+          for intento in {1..15}; do
+            if status=$(curl --silent --max-time 2 \
+              --output respuesta.json \
+              --write-out '%{http_code}' \
+              http://127.0.0.1:8080/salud); then
+              break
+            fi
+            sleep 1
+          done
+
+          printf 'MAINTENANCE_MODE=%s\nHTTP %s\n' "$MAINTENANCE_MODE" "$status"
+          if [[ -f respuesta.json ]]; then
+            cat respuesta.json
+            printf '\n'
+          fi
+
+          if [[ "$status" != "200" ]]; then
+            echo "::error::Se esperaba HTTP 200 en /salud y se recibió $status"
+            exit 1
+          fi
+
+          if ! jq -e '.estado == "activo"' respuesta.json; then
+            echo "::error::Se esperaba estado activo en /salud"
+            exit 1
+          fi

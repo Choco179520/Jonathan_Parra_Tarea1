@@ -47,3 +47,36 @@ Para pruebas repetir con `params/test.bicepparam`, únicamente si el entorno de 
 - Parámetros: https://learn.microsoft.com/es-es/azure/azure-resource-manager/bicep/parameter-files
 - CLI: https://learn.microsoft.com/es-es/azure/azure-resource-manager/bicep/bicep-cli
 - What-if: https://learn.microsoft.com/es-es/azure/azure-resource-manager/bicep/deploy-what-if
+
+
+# Comercial Andina — Tarea 1
+
+La plantilla Bicep crea un contenedor privado de Azure Blob Storage
+y habilita la eliminación temporal de blobs con retención por entorno.
+La cuenta exige HTTPS y TLS 1.2 y tiene deshabilitado el acceso anónimo.
+
+| Entorno | Retención inicial | Retención final |
+| --- | --- | --- |
+| dev | 7 días | 7 días |
+| test | 14 días | 30 días |
+
+## Resultados
+
+- Compilación y linter de Bicep ejecutados correctamente.
+- La comparación del Snapshot detectó el cambio de 14 a 30 días en test.
+- El Snapshot de dev validó antes y después de actualizar la referencia de test.
+- Ambos Snapshots validaron correctamente en la versión final.
+
+[Video de evidencia](https://udlaec-my.sharepoint.com/:v:/g/personal/jonathan_parra_socasi_udla_edu_ec/IQA2OuRM5KGhRoX_KEfgQyLyAV-zntkwfWmInvdRou2e3eQ?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=5Mp74y)
+
+
+## Tarea 2 — Modo de mantenimiento
+
+- [Mantenimiento activado — entrega bloqueada](URL_EJECUCION_1)
+- [Mantenimiento desactivado — entrega satisfactoria](URL_EJECUCION_2)
+
+Las pruebas automatizadas comprueban el comportamiento de `/salud`
+en ambos modos. Con mantenimiento activado, devolver HTTP 503 es
+correcto para la prueba. La comprobación de entrega exige que el
+portal esté disponible, por lo que solo acepta HTTP 200 y estado
+`activo` al ejecutar la aplicación desde el artefacto.

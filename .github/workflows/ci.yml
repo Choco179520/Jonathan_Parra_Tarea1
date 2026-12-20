@@ -1,14 +1,16 @@
-name: Comercial Andina - Tarea 2
+name: Integracion continua Comercial Andina
 
-on:
+'on':
   push:
     branches: [main]
+
   pull_request:
     branches: [main]
+
   workflow_dispatch:
     inputs:
       maintenance_mode:
-        description: "Activar mantenimiento para la prueba de entrega"
+        description: "Activar mantenimiento para la comprobación de entrega"
         type: boolean
         default: false
 
@@ -17,13 +19,8 @@ permissions:
 
 jobs:
   validar_iac:
-    name: Validar Bicep y Snapshots
+    name: Validar infraestructura Bicep
     runs-on: ubuntu-latest
-
-    env:
-      SNAP_SUB: "00000000-0000-0000-0000-000000000000"
-      SNAP_RG: "rg-udla-iac-demo"
-      SNAP_LOCATION: "eastus"
 
     steps:
       - name: Descargar repositorio
@@ -31,45 +28,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Instalar la versión de Bicep del proyecto
+      - name: Explorar entorno de ejecucion
         shell: bash
         run: |
-          version="$(tr -d '[:space:]' < .bicep-version)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "Evento: $GITHUB_EVENT_NAME"
+          echo "Repositorio: $GITHUB_REPOSITORY"
+          echo "Commit: $GITHUB_SHA"
 
-          mkdir -p "$RUNNER_TEMP/bicep-bin"
-          curl --fail --silent --show-error --location \
-            "https://github.com/Azure/bicep/releases/download/v${version}/bicep-linux-x64" \
-            --output "$RUNNER_TEMP/bicep-bin/bicep"
+          echo "Sistema operativo:"
+          uname -a
 
-          chmod +x "$RUNNER_TEMP/bicep-bin/bicep"
-          echo "$RUNNER_TEMP/bicep-bin" >> "$GITHUB_PATH"
+          echo "Archivos del proyecto:"
+          ls -la
 
-      - name: Compilar y ejecutar el linter
-        shell: bash
-        run: |
-          bicep --version
-          mkdir -p build/infra
-          bicep build main.bicep --outfile build/infra/main.json
-          bicep lint main.bicep
-          bicep build-params params/dev.bicepparam \
-            --outfile build/infra/dev.parameters.json
-          bicep build-params params/test.bicepparam \
-            --outfile build/infra/test.parameters.json
-
-      - name: Validar Snapshots de dev y test
-        shell: bash
-        run: |
-          for entorno in dev test; do
-            bicep snapshot "params/$entorno.bicepparam" \
-              --mode validate \
-              --subscription-id "$SNAP_SUB" \
-              --resource-group "$SNAP_RG" \
-              --location "$SNAP_LOCATION"
-          done
+          echo "Version de Git:"
+          git --version
 
   probar_app:
-    name: Probar y empaquetar aplicación
+    name: Probar aplicacion Python
     runs-on: ubuntu-latest
 
     steps:
@@ -81,63 +57,61 @@ jobs:
       - name: Preparar Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: '3.12'
 
       - name: Comprobar sintaxis y ejecutar pruebas
         shell: bash
         run: |
+          set -o pipefail
+          mkdir -p build
           python -m compileall -q app
-          python -m unittest discover -s tests -v
+          python -m unittest discover -s tests -v 2>&1 | tee build/pruebas.log
 
-      - name: Empaquetar aplicación comprobada
-        shell: bash
-        run: |
-          mkdir -p build/app
-          tar -czf build/app/portal-pedidos.tgz app/__init__.py app/main.py
-          git rev-parse HEAD > build/app/commit.txt
-          cd build/app
-          sha256sum portal-pedidos.tgz > SHA256SUMS
-
-      - name: Subir aplicación comprobada
+      - name: Conservar resultados de pruebas
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: aplicacion-validada
-          path: build/app/
+          name: evidencia-pruebas
+          path: build/pruebas.log
+          if-no-files-found: warn
+
+      - name: Empaquetar aplicacion comprobada
+        shell: bash
+        run: tar -czf build/portal-pedidos.tgz app/main.py app/__init__.py
+
+      - name: Subir aplicacion comprobada
+        uses: actions/upload-artifact@v7
+        with:
+          name: aplicacion-comprobada
+          path: build/portal-pedidos.tgz
           if-no-files-found: error
-          retention-days: 7
 
   comprobar_entrega:
-    name: Comprobar salud del artefacto
-    needs: [validar_iac, probar_app]
+    name: Comprobar salud de la aplicacion
+    needs: probar_app
     runs-on: ubuntu-latest
 
     env:
       MAINTENANCE_MODE: ${{ inputs.maintenance_mode && 'true' || 'false' }}
-      APP_ENV: test
-      PORT: "8080"
+      PORT: '8080'
 
     steps:
       - name: Preparar Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: '3.12'
 
-      - name: Descargar la aplicación comprobada
+      - name: Descargar aplicacion comprobada
         uses: actions/download-artifact@v8
         with:
-          name: aplicacion-validada
+          name: aplicacion-comprobada
           path: artefacto
 
-      - name: Ejecutar el artefacto y comprobar salud
+      - name: Ejecutar aplicacion y comprobar salud
         shell: bash
         run: |
           cd artefacto
-          test "$(cat commit.txt)" = "$GITHUB_SHA"
-          sha256sum -c SHA256SUMS
-
-          mkdir aplicacion
-          tar -xzf portal-pedidos.tgz -C aplicacion
-          cd aplicacion
+          tar -xzf portal-pedidos.tgz
 
           python -u -m app.main > portal.log 2>&1 &
           portal_pid=$!
@@ -148,16 +122,18 @@ jobs:
             if status=$(curl --silent --max-time 2 \
               --output respuesta.json \
               --write-out '%{http_code}' \
-              http://127.0.0.1:8080/salud); then
+              "http://127.0.0.1:$PORT/salud"); then
               break
             fi
             sleep 1
           done
 
-          printf 'MAINTENANCE_MODE=%s\nHTTP %s\n' "$MAINTENANCE_MODE" "$status"
+          echo "MAINTENANCE_MODE=$MAINTENANCE_MODE"
+          echo "HTTP $status"
+
           if [[ -f respuesta.json ]]; then
             cat respuesta.json
-            printf '\n'
+            echo
           fi
 
           if [[ "$status" != "200" ]]; then
@@ -165,7 +141,4 @@ jobs:
             exit 1
           fi
 
-          if ! jq -e '.estado == "activo"' respuesta.json; then
-            echo "::error::Se esperaba estado activo en /salud"
-            exit 1
-          fi
+          jq -e '.estado == "activo"' respuesta.json

@@ -1,4 +1,4 @@
-"""Portal de pedidos de Comercial Andina."""
+"""Aplicación didáctica: portal sencillo de pedidos, sin dependencias externas."""
 
 import json
 import os
@@ -8,7 +8,7 @@ APP_VERSION = "1.0"
 
 
 def estado_por_tiempo(milisegundos):
-    """Decide si el tiempo de respuesta es aceptable."""
+    """Decide si el tiempo de respuesta es aceptable para este ejemplo."""
     if milisegundos < 0:
         raise ValueError("El tiempo no puede ser negativo")
     return "saludable" if milisegundos <= 500 else "revisar"

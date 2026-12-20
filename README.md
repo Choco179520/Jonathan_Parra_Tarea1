@@ -72,6 +72,12 @@ La cuenta exige HTTPS y TLS 1.2 y tiene deshabilitado el acceso anónimo.
 
 ## Tarea 2 — Modo de mantenimiento
 
+La base del workflow es la rama [feature/calidad-aplicacion](https://github.com/diablohuma/comercial_andina/tree/c91ca326be5d1d02b1ed514f2b1549dc6ee049c8)
+del proyecto de clase. La comprobación de salud se ejecuta en
+`preparar_artefacto`, después de verificar el paquete de la aplicación y
+antes de publicar la entrega. La infraestructura conserva la retención
+final de la Tarea 1, con 7 días en dev y 30 días en test.
+
 La ruta `/salud` del portal de pedidos devuelve HTTP 200 y estado
 `activo` cuando `MAINTENANCE_MODE` es `false` o no está definida.
 Cuando la variable es `true`, devuelve HTTP 503 y estado `mantenimiento`.

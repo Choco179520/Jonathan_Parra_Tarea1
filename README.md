@@ -102,3 +102,34 @@ La ruta `/pedidos/limite` devuelve el límite de pedidos por entorno.
 Se verificaron ambos entornos mediante solicitudes HTTP a `/pedidos/limite`.
 La recuperación sustituyó únicamente el contenedor de pruebas con la imagen
 1.0 ya publicada en GHCR.
+## Tarea 4 — Seguridad y control operativo
+
+Los tres escenarios usaron la imagen 2.0 de la Tarea 3 con el mismo digest
+`sha256:a1fc0b78e6e02da91382cd57441e7fdd7b62724192308968b62b311bc366988b`.
+Cada medición hizo 20 solicitudes, 10 a `/salud` y 10 a `/pedidos/limite`.
+El control exige HTTP 200 en ambas rutas, estado `activo`, límite de 5,
+hasta 1 % de errores y latencia p90 de hasta 500 ms.
+
+| Escenario | Límite configurado | HTTP en /salud | Errores | Tasa | p90 | Resultado |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| Inicial | 5 | 200 | 0/20 | 0 % | 0,66 ms | [Aceptado](https://github.com/Choco179520/Jonathan_Parra_Tarea1/actions/runs/50703559350) |
+| Problemático | 20 | 200 | 10/20 | 50 % | 0,83 ms | [Rechazado](https://github.com/Choco179520/Jonathan_Parra_Tarea1/actions/runs/50703575107) |
+| Recuperado | 5 | 200 | 0/20 | 0 % | 0,84 ms | [Aceptado](https://github.com/Choco179520/Jonathan_Parra_Tarea1/actions/runs/50703580653) |
+
+El escenario problemático falló porque las diez consultas de límite
+devolvieron 20 cuando el control esperaba 5. Se recuperó el servicio
+cambiando `LIMITE_PEDIDOS` de 20 a 5 con el mismo digest.
+
+### Análisis con Trivy
+
+Trivy 0.77.0 reportó 208 registros de vulnerabilidades para la imagen
+analizada, con 51 de severidad alta, 77 media, 69 baja y 11 desconocida.
+Son registros por paquete, por lo que un mismo CVE puede aparecer más de
+una vez. El archivo `trivy.json` está en el artefacto `evidencia-inicial`.
+
+Hallazgo de severidad alta reportado por Trivy: `CVE-2026-91094` en
+`dpkg` versión `1.22.22`. El reporte no indicó una versión corregida
+para ese paquete. Se recomienda revisar la aplicabilidad en la imagen
+del portal, seguir el aviso del mantenedor de Debian y actualizar la
+imagen base cuando haya un paquete corregido. Antes de promover esa
+imagen, volver a ejecutar Trivy y el control operativo.

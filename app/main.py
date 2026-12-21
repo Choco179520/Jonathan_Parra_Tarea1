@@ -5,6 +5,7 @@ import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 APP_VERSION = "1.0"
+LIMITE_PREDETERMINADO = 10
 
 
 def estado_por_tiempo(milisegundos):
@@ -16,6 +17,10 @@ def estado_por_tiempo(milisegundos):
 
 class Manejador(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/pedidos/limite":
+            self.responder_limite()
+            return
+
         if self.path not in ("/", "/salud"):
             self.send_error(404, "Ruta no encontrada")
             return
@@ -24,16 +29,36 @@ class Manejador(BaseHTTPRequestHandler):
             self.path == "/salud"
             and os.environ.get("MAINTENANCE_MODE", "false").strip().lower() == "true"
         )
-
         respuesta = {
             "aplicacion": "portal-pedidos",
             "estado": "mantenimiento" if en_mantenimiento else "activo",
             "version": APP_VERSION,
             "entorno": os.environ.get("APP_ENV", "local"),
         }
-        datos = json.dumps(respuesta).encode("utf-8")
+        self.responder_json(503 if en_mantenimiento else 200, respuesta)
 
-        self.send_response(503 if en_mantenimiento else 200)
+    def responder_limite(self):
+        limite_configurado = os.environ.get(
+            "LIMITE_PEDIDOS", str(LIMITE_PREDETERMINADO)
+        )
+        try:
+            limite = int(limite_configurado)
+        except ValueError:
+            self.responder_json(500, {"error": "LIMITE_PEDIDOS debe ser un entero"})
+            return
+
+        self.responder_json(
+            200,
+            {
+                "limite": limite,
+                "version": APP_VERSION,
+                "entorno": os.environ.get("APP_ENV", "local"),
+            },
+        )
+
+    def responder_json(self, codigo, respuesta):
+        datos = json.dumps(respuesta).encode("utf-8")
+        self.send_response(codigo)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(datos)))
         self.end_headers()

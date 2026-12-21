@@ -1,0 +1,145 @@
+name: Comercial Andina - Publicar contenedor
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publicar_imagen:
+    name: Comprobar y publicar imagen en GHCR
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Preparar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Ejecutar pruebas de la aplicacion
+        shell: bash
+        run: python -m unittest discover -s tests -v
+
+      - name: Construir imagen
+        id: imagen
+        shell: bash
+        run: |
+          VERSION=$(python -c 'from app.main import APP_VERSION; print(APP_VERSION)')
+          LIMITE=$(python -c 'from app.main import LIMITE_PREDETERMINADO; print(LIMITE_PREDETERMINADO)')
+
+          case "$VERSION:$LIMITE" in
+            1.0:10|2.0:20) ;;
+            *)
+              echo "::error::La versión y el límite no coinciden con la consigna: $VERSION:$LIMITE"
+              exit 1
+              ;;
+          esac
+
+          REF="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t "$REF" .
+
+          {
+            echo "ref=$REF"
+            echo "version=$VERSION"
+            echo "limite=$LIMITE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Comprobar salud y limite de pedidos
+        shell: bash
+        env:
+          IMAGEN: ${{ steps.imagen.outputs.ref }}
+          VERSION: ${{ steps.imagen.outputs.version }}
+          LIMITE: ${{ steps.imagen.outputs.limite }}
+        run: |
+          trap 'docker rm -f portal-test portal-dev >/dev/null 2>&1 || true' EXIT
+
+          docker run -d --name portal-test \
+            -p 127.0.0.1:8081:8080 \
+            -e APP_ENV=test \
+            -e MAINTENANCE_MODE=false \
+            "$IMAGEN"
+
+          docker run -d --name portal-dev \
+            -p 127.0.0.1:8082:8080 \
+            -e APP_ENV=dev \
+            -e MAINTENANCE_MODE=false \
+            -e LIMITE_PEDIDOS=5 \
+            "$IMAGEN"
+
+          comprobar() {
+            local puerto="$1"
+            local entorno="$2"
+            local limite="$3"
+            local url="http://127.0.0.1:$puerto"
+            local salud
+            local pedidos
+
+            salud="$(curl --fail --silent --show-error \
+              --retry 12 --retry-connrefused --retry-delay 1 --max-time 3 \
+              "$url/salud")"
+
+            echo "$salud" | jq -e \
+              --arg version "$VERSION" --arg entorno "$entorno" \
+              '.estado == "activo" and .version == $version and .entorno == $entorno'
+
+            pedidos="$(curl --fail --silent --show-error --max-time 3 \
+              "$url/pedidos/limite")"
+
+            echo "$pedidos" | jq .
+            echo "$pedidos" | jq -e \
+              --arg version "$VERSION" --arg entorno "$entorno" --argjson limite "$limite" \
+              '.version == $version and .entorno == $entorno and .limite == $limite'
+          }
+
+          comprobar 8081 test "$LIMITE"
+          comprobar 8082 dev 5
+
+      - name: Autenticarse en GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" \
+            --password-stdin
+
+      - name: Publicar la misma imagen y registrar su digest
+        shell: bash
+        env:
+          IMAGEN: ${{ steps.imagen.outputs.ref }}
+          VERSION: ${{ steps.imagen.outputs.version }}
+        run: |
+          docker push "$IMAGEN" | tee "$RUNNER_TEMP/push.log"
+
+          DIGEST=$(sed -nE \
+            's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' \
+            "$RUNNER_TEMP/push.log" | tail -1)
+
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+
+          REF_INMUTABLE="${IMAGEN%:*}@$DIGEST"
+          echo "Referencia exacta: $REF_INMUTABLE"
+
+          {
+            echo "### Imagen publicada"
+            echo "- Versión: $VERSION"
+            echo "- Etiqueta: \`$IMAGEN\`"
+            echo "- Digest: \`$DIGEST\`"
+            echo "- Referencia exacta: \`$REF_INMUTABLE\`"
+          } >> "$GITHUB_STEP_SUMMARY"

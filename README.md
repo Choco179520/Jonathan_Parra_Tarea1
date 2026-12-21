@@ -72,27 +72,13 @@ La cuenta exige HTTPS y TLS 1.2 y tiene deshabilitado el acceso anónimo.
 
 ## Tarea 2 — Modo de mantenimiento
 
-La base del workflow es la rama [feature/calidad-aplicacion](https://github.com/diablohuma/comercial_andina/tree/c91ca326be5d1d02b1ed514f2b1549dc6ee049c8)
-del proyecto de clase. La comprobación de salud se ejecuta en
-`preparar_artefacto`, después de verificar el paquete de la aplicación y
-antes de publicar la entrega. La infraestructura conserva la retención
-final de la Tarea 1, con 7 días en dev y 30 días en test.
+- [Mantenimiento activado — entrega bloqueada por HTTP 503](https://github.com/Choco179520/Jonathan_Parra_Tarea1/actions/runs/50697964285)
+- [Mantenimiento desactivado — entrega aprobada con HTTP 200](https://github.com/Choco179520/Jonathan_Parra_Tarea1/actions/runs/50696992309)
 
-La ruta `/salud` del portal de pedidos devuelve HTTP 200 y estado
-`activo` cuando `MAINTENANCE_MODE` es `false` o no está definida.
-Cuando la variable es `true`, devuelve HTTP 503 y estado `mantenimiento`.
+Las pruebas automatizadas verifican la respuesta esperada de `/salud`
+en cada configuración. Cuando el mantenimiento está activado, HTTP 503
+y estado `mantenimiento` son el resultado correcto y la prueba pasa.
 
-El pipeline ejecuta las pruebas y genera `portal-pedidos.tgz`.
-En un job posterior descarga ese mismo artefacto, comprueba su
-integridad, ejecuta el portal y verifica la respuesta de `/salud`.
-
-| Escenario | Resultado | Ejecución |
-| --- | --- | --- |
-| Mantenimiento activado | Pruebas correctas y entrega bloqueada por HTTP 503 | [Ver ejecución](URL_EJECUCION_503) |
-| Mantenimiento desactivado | Pipeline satisfactorio con HTTP 200 y estado activo | [Ver ejecución](URL_EJECUCION_200) |
-
-Las pruebas automatizadas comprueban que el portal responda según
-su configuración. Por eso, en modo mantenimiento, devolver HTTP 503
-hace que la prueba pase. La comprobación de entrega exige que el
-portal esté disponible y solo autoriza el artefacto si `/salud`
-devuelve HTTP 200 y estado `activo`.
+La comprobación de entrega ejecuta el mismo paquete generado después
+de las pruebas y exige HTTP 200 con estado `activo`. Por eso, una aplicación
+puede pasar sus pruebas y quedar bloqueada para entrega durante el mantenimiento.

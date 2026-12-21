@@ -1,0 +1,82 @@
+name: Comercial Andina - Control operativo
+
+on:
+  push:
+    branches: [feature/tarea4]
+    paths:
+      - .github/workflows/control-operativo.yml
+      - scripts/medir_portal.py
+      - scripts/escenario_operativo.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  IMAGEN: ghcr.io/choco179520/jonathan_parra_tarea1@sha256:a1fc0b78e6e02da91382cd57441e7fdd7b62724192308968b62b311bc366988b
+
+jobs:
+  comprobar:
+    name: Medir portal publicado
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Recuperar imagen por digest
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGEN"
+
+      - name: Leer escenario
+        id: escenario
+        shell: bash
+        run: |
+          jq -r '"nombre=" + .escenario, "limite=" + (.limite | tostring)' \
+            scripts/escenario_operativo.json >> "$GITHUB_OUTPUT"
+
+      - name: Analizar vulnerabilidades con Trivy
+        if: steps.escenario.outputs.nombre == 'inicial'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy"
+          curl -fsSL https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP/trivy" trivy
+          "$RUNNER_TEMP/trivy/trivy" image --scanners vuln --exit-code 0 \
+            --format json --output trivy.json "$IMAGEN"
+          jq -r '[.Results[]? | .Vulnerabilities[]?] | group_by(.Severity) | map({severidad: .[0].Severity, total: length})' trivy.json
+          jq -c '[.Results[]? | .Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | .[:5][] | {VulnerabilityID, PkgName, InstalledVersion, FixedVersion, Severity}' trivy.json
+
+      - name: Ejecutar y medir portal
+        shell: bash
+        env:
+          LIMITE_CONFIGURADO: ${{ steps.escenario.outputs.limite }}
+        run: |
+          docker run -d --name portal-operativo -p 127.0.0.1:8080:8080 \
+            -e APP_ENV=test -e MAINTENANCE_MODE=false \
+            -e LIMITE_PEDIDOS="$LIMITE_CONFIGURADO" "$IMAGEN"
+
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --max-time 3 \
+            http://127.0.0.1:8080/salud >/dev/null
+
+          python3 scripts/medir_portal.py --url http://127.0.0.1:8080 \
+            --version 2.0 --limite 5 --solicitudes 20 --salida metricas.json
+
+      - name: Guardar evidencia
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidencia-${{ steps.escenario.outputs.nombre }}
+          path: |
+            metricas.json
+            trivy.json
+          if-no-files-found: warn
+
+      - name: Limpiar contenedor
+        if: always()
+        run: docker rm -f portal-operativo || true

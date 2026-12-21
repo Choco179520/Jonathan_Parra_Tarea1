@@ -82,3 +82,23 @@ y estado `mantenimiento` son el resultado correcto y la prueba pasa.
 La comprobación de entrega ejecuta el mismo paquete generado después
 de las pruebas y exige HTTP 200 con estado `activo`. Por eso, una aplicación
 puede pasar sus pruebas y quedar bloqueada para entrega durante el mantenimiento.
+
+
+## Tarea 3 — Contenedores y recuperación de versiones
+
+La ruta `/pedidos/limite` devuelve el límite de pedidos por entorno.
+`LIMITE_PEDIDOS` tiene prioridad cuando se proporciona al ejecutar el contenedor.
+
+| Versión | Límite predeterminado | Digest en GHCR | Evidencia |
+| --- | --- | --- | --- |
+| 1.0 | 10 pedidos | `sha256:59b664e228f93f576211ec603eb6e6cdc7e97fda4f9cba146f7f7ed9ca1d5502` | [Publicación 1.0](https://github.com/Choco179520/Jonathan_Parra_Tarea1/actions/runs/50701373221) |
+| 2.0 | 20 pedidos | `sha256:a1fc0b78e6e02da91382cd57441e7fdd7b62724192308968b62b311bc366988b` | [Publicación 2.0](https://github.com/Choco179520/Jonathan_Parra_Tarea1/actions/runs/50701379291) |
+
+| Escenario | Desarrollo, puerto 8081 | Pruebas, puerto 8082 |
+| --- | --- | --- |
+| Inicial | Versión 2.0, 5 pedidos configurados | Versión 2.0, 20 pedidos predeterminados |
+| Después de la recuperación | Versión 2.0, 5 pedidos configurados | Versión 1.0, 10 pedidos predeterminados |
+
+Se verificaron ambos entornos mediante solicitudes HTTP a `/pedidos/limite`.
+La recuperación sustituyó únicamente el contenedor de pruebas con la imagen
+1.0 ya publicada en GHCR.

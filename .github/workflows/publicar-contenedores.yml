@@ -9,7 +9,7 @@ permissions:
 jobs:
   publicar_imagen:
     name: Comprobar y publicar imagen en GHCR
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/tarea3-publicar-v1'
     runs-on: ubuntu-latest
 
     permissions:

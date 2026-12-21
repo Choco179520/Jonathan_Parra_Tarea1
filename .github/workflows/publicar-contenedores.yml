@@ -91,7 +91,7 @@ jobs:
             local pedidos
 
             salud="$(curl --fail --silent --show-error \
-              --retry 12 --retry-connrefused --retry-delay 1 --max-time 3 \
+              --retry 12 --retry-all-errors --retry-delay 1 --max-time 3 \
               "$url/salud")"
 
             echo "$salud" | jq -e \
